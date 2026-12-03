@@ -10,6 +10,11 @@ in the existing HA entity registry. They are deployment-specific defaults, not
 hardcoded requirements: both clients must allow each mapping to be configured.
 No device identifiers, private endpoints, credentials or raw readings belong here.
 
+For HA OS Core 2026.12.0, the
+[separate atomic subscriber](haos-atomic-dsmr.md) preserves this contract
+without changing the Core image; the container patch described below remains
+specific to 2026.10.4.
+
 ## First-slice mappings
 
 HA Container 2026.10.4 uses built-in DSMR and HACS Sungrow 6.7.0 with
