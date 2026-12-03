@@ -1,0 +1,10 @@
+{
+  "domain": "dsmr_atomic",
+  "name": "DSMR atomic grid sample",
+  "version": "1.0.0",
+  "documentation": "https://github.com/sujithq/solar-home",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["dsmr"],
+  "iot_class": "local_push"
+}

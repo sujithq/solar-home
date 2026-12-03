@@ -1,0 +1,17 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Select your existing DSMR meter",
+        "description": "Uses the existing DSMR reader; no second connection is opened.",
+        "data": {
+          "dsmr_entry_id": "DSMR integration"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This DSMR integration already has an atomic subscriber.",
+      "no_dsmr": "No enabled DSMR integration was found."
+    }
+  }
+}
