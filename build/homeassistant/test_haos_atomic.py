@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import asyncio
 import hashlib
 import importlib
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -12,6 +13,7 @@ from types import MappingProxyType
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+from homeassistant import const as ha_const
 from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
@@ -24,7 +26,7 @@ from dsmr_parser.clients.protocol import DSMRProtocol
 from dsmr_parser.exceptions import InvalidChecksumError
 
 from custom_components.dsmr_atomic import async_setup_entry
-from custom_components.dsmr_atomic.const import SENSOR_SHA256
+from custom_components.dsmr_atomic.const import REVIEWED_DSMR_SENSOR_CONTRACTS
 from custom_components.dsmr_atomic.sensor import AtomicGridSensor
 
 
@@ -119,14 +121,16 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
             "custom_components.dsmr_atomic.er.async_get", return_value=self.registry
         )
         self.get_integration.start()
-        self.get_registry.start()
+        self.mock_get_registry = self.get_registry.start()
         self.addCleanup(self.get_integration.stop)
         self.addCleanup(self.get_registry.stop)
 
-    async def test_reviewed_source_and_registry_migration(self):
+    async def test_2026_12_0_reviewed_source_and_registry_migration(self):
         core_sensor = await self.integration.async_get_platform("sensor")
-        self.assertEqual(hashlib.sha256(Path(core_sensor.__file__).read_bytes()).hexdigest(), SENSOR_SHA256)
-        await async_setup_entry(self.hass, self.entry)
+        checksum = hashlib.sha256(Path(core_sensor.__file__).read_bytes()).hexdigest()
+        self.assertIn(checksum, REVIEWED_DSMR_SENSOR_CONTRACTS)
+        with patch("custom_components.dsmr_atomic.ha_const.__version__", "2026.12.0"):
+            await async_setup_entry(self.hass, self.entry)
         self.registry.async_update_entity_platform.assert_called_once_with(
             "sensor.dsmr_atomic_grid_sample",
             "dsmr_atomic",
@@ -134,29 +138,71 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
         )
         self.hass.config_entries.async_forward_entry_setups.assert_awaited_once()
 
-    async def test_unsupported_core_fails_before_migration(self):
-        with patch("custom_components.dsmr_atomic.ha_const.__version__", "2027.1.0"):
-            with self.assertRaises(ConfigEntryError):
+    async def test_2026_12_1_uses_same_approved_contract(self):
+        with patch("custom_components.dsmr_atomic.ha_const.__version__", "2026.12.1"):
+            await async_setup_entry(self.hass, self.entry)
+        self.registry.async_update_entity_platform.assert_called_once()
+        self.hass.config_entries.async_forward_entry_setups.assert_awaited_once()
+
+    async def test_new_core_version_with_approved_contract_is_not_version_gated(self):
+        with patch("custom_components.dsmr_atomic.ha_const.__version__", "2099.1.0"):
+            await async_setup_entry(self.hass, self.entry)
+        self.registry.async_update_entity_platform.assert_called_once()
+        self.hass.config_entries.async_forward_entry_setups.assert_awaited_once()
+
+    async def test_patch_release_with_approved_contract_succeeds(self):
+        with patch("custom_components.dsmr_atomic.ha_const.__version__", "2026.12.2"):
+            await async_setup_entry(self.hass, self.entry)
+        self.registry.async_update_entity_platform.assert_called_once()
+        self.hass.config_entries.async_forward_entry_setups.assert_awaited_once()
+
+    async def test_unreviewed_source_fails_before_setup_side_effects(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sensor.py"
+            path.write_text("# different", encoding="utf-8")
+            checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+            self.integration.async_get_platform.return_value = SimpleNamespace(
+                __file__=str(path)
+            )
+            with (
+                patch(
+                    "custom_components.dsmr_atomic.ha_const.__version__", "2027.1.0"
+                ),
+                self.assertRaises(ConfigEntryError) as error,
+            ):
                 await async_setup_entry(self.hass, self.entry)
+        self.assertIn("2027.1.0", str(error.exception))
+        self.assertIn(checksum, str(error.exception))
+        self.assertIn("Unreviewed DSMR sensor.py", str(error.exception))
+        self.hass.config_entries.async_get_entry.assert_not_called()
+        self.mock_get_registry.assert_not_called()
         self.registry.async_update_entity_platform.assert_not_called()
         self.hass.config_entries.async_forward_entry_setups.assert_not_awaited()
 
     async def test_custom_override_fails_before_migration(self):
         self.integration.is_built_in = False
-        with self.assertRaises(ConfigEntryError):
-            await async_setup_entry(self.hass, self.entry)
-        self.registry.async_update_entity_platform.assert_not_called()
-
-    async def test_modified_core_source_fails_before_migration(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "sensor.py"
-            path.write_text("# different", encoding="utf-8")
-            self.integration.async_get_platform.return_value = SimpleNamespace(
-                __file__=str(path)
-            )
-            with self.assertRaises(ConfigEntryError):
+        with patch("custom_components.dsmr_atomic.ha_const.__version__", "2026.12.2"):
+            with self.assertRaisesRegex(
+                ConfigEntryError,
+                "built-in DSMR integration.*custom DSMR override",
+            ):
                 await async_setup_entry(self.hass, self.entry)
+        self.integration.async_get_platform.assert_not_awaited()
+        self.hass.config_entries.async_get_entry.assert_not_called()
+        self.mock_get_registry.assert_not_called()
         self.registry.async_update_entity_platform.assert_not_called()
+        self.hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+    def test_ci_release_is_in_reviewed_contract_matrix(self):
+        expected_version = os.environ.get("EXPECTED_HOME_ASSISTANT_VERSION")
+        expected_checksum = os.environ.get("EXPECTED_DSMR_SENSOR_SHA256")
+        if expected_version is None or expected_checksum is None:
+            self.skipTest("reviewed release matrix is not configured")
+        core_sensor = importlib.import_module("homeassistant.components.dsmr.sensor")
+        checksum = hashlib.sha256(Path(core_sensor.__file__).read_bytes()).hexdigest()
+        self.assertEqual(ha_const.__version__, expected_version)
+        self.assertEqual(checksum, expected_checksum)
+        self.assertIn(expected_version, REVIEWED_DSMR_SENSOR_CONTRACTS[checksum])
 
     async def test_conflicting_registry_entries_fail_before_migration(self):
         self.registry.async_get_entity_id.side_effect = [

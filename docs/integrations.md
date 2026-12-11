@@ -16,8 +16,8 @@ updates whenever meter data arrives but increases event load. Measure actual
 cadence and unchanged-value freshness rather than blindly choosing a value.
 
 See [DSMR documentation](https://www.home-assistant.io/integrations/dsmr/).
-For HA OS Core 2026.12.0, see the separate
-[atomic subscriber installation and rollback](haos-atomic-dsmr.md).
+For HA OS releases carrying a reviewed built-in DSMR source contract, see the
+separate [atomic subscriber installation and rollback](haos-atomic-dsmr.md).
 
 ## Sungrow SG5.0RS
 

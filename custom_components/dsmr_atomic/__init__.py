@@ -11,22 +11,41 @@ from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_integration
 
-from .const import CONF_DSMR_ENTRY, SENSOR_SHA256, SUPPORTED_VERSION
+from .const import CONF_DSMR_ENTRY, REVIEWED_DSMR_SENSOR_CONTRACTS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Verify compatibility before migrating or starting the publisher."""
-    if ha_const.__version__ != SUPPORTED_VERSION:
-        raise ConfigEntryError(f"DSMR atomic requires Home Assistant {SUPPORTED_VERSION}")
+    core_version = ha_const.__version__
     integration = await async_get_integration(hass, "dsmr")
     if not integration.is_built_in:
-        raise ConfigEntryError("DSMR atomic requires the reviewed built-in DSMR integration")
+        raise ConfigEntryError(
+            "DSMR atomic requires the built-in DSMR integration; "
+            f"Home Assistant Core {core_version} is using a custom DSMR override"
+        )
     sensor = await integration.async_get_platform("sensor")
-    checksum = await hass.async_add_executor_job(
-        lambda: hashlib.sha256(Path(sensor.__file__).read_bytes()).hexdigest()
-    )
-    if checksum != SENSOR_SHA256:
-        raise ConfigEntryError("Unreviewed DSMR sensor source; atomic publisher disabled")
+    sensor_file = getattr(sensor, "__file__", None)
+    if not sensor_file:
+        raise ConfigEntryError(
+            "Cannot verify the built-in DSMR contract on Home Assistant Core "
+            f"{core_version}: sensor.py SHA-256 is unavailable"
+        )
+    try:
+        checksum = await hass.async_add_executor_job(
+            lambda: hashlib.sha256(Path(sensor_file).read_bytes()).hexdigest()
+        )
+    except OSError as err:
+        raise ConfigEntryError(
+            "Cannot verify the built-in DSMR contract on Home Assistant Core "
+            f"{core_version}: sensor.py SHA-256 is unavailable "
+            f"({type(err).__name__})"
+        ) from err
+    if checksum not in REVIEWED_DSMR_SENSOR_CONTRACTS:
+        raise ConfigEntryError(
+            f"Unreviewed DSMR sensor.py on Home Assistant Core {core_version}: "
+            f"observed SHA-256 {checksum}; DSMR atomic is disabled until this "
+            "dispatcher and lifecycle contract is reviewed"
+        )
 
     source_id = entry.data[CONF_DSMR_ENTRY]
     source = hass.config_entries.async_get_entry(source_id)
