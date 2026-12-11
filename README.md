@@ -16,7 +16,8 @@ source code. No deployment has been performed yet.
 - [Accepted architecture decision](docs/decisions/0001-local-ha-and-independent-websocket-clients.md)
 - [Shared sensor contract](docs/entity-mapping.md)
 - [Integration setup requirements](docs/integrations.md)
-- [HA OS atomic DSMR subscriber](docs/haos-atomic-dsmr.md)
+- [HA OS atomic DSMR subscriber 1.0.1](docs/haos-atomic-dsmr.md), compatible by
+  reviewed built-in `sensor.py` fingerprint rather than exact Core version
 
 The Project is private; its links require access. Issue status and linked pull
 requests track work; version-controlled documents preserve analysis and decisions.

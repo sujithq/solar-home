@@ -1,0 +1,57 @@
+name: Validate atomic DSMR compatibility
+
+on:
+  pull_request:
+    paths:
+      - "custom_components/dsmr_atomic/**"
+      - "build/homeassistant/test_haos_atomic.py"
+      - ".github/workflows/dsmr-atomic-compatibility.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "custom_components/dsmr_atomic/**"
+      - "build/homeassistant/test_haos_atomic.py"
+      - ".github/workflows/dsmr-atomic-compatibility.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reviewed-core-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - home_assistant_version: "2026.12.0"
+            dsmr_sensor_sha256: "d6a1636d12dcdd35627fde13a12d5bf99e98f0e7f1cb7907c0dee18238973b9b"
+          - home_assistant_version: "2026.12.1"
+            dsmr_sensor_sha256: "d6a1636d12dcdd35627fde13a12d5bf99e98f0e7f1cb7907c0dee18238973b9b"
+          - home_assistant_version: "2026.12.2"
+            dsmr_sensor_sha256: "d6a1636d12dcdd35627fde13a12d5bf99e98f0e7f1cb7907c0dee18238973b9b"
+
+    name: Core ${{ matrix.home_assistant_version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test reviewed DSMR contract
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            --entrypoint python3 \
+            --network none \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --env PYTHONPATH=/workspace \
+            --env "EXPECTED_HOME_ASSISTANT_VERSION=${{ matrix.home_assistant_version }}" \
+            --env "EXPECTED_DSMR_SENSOR_SHA256=${{ matrix.dsmr_sensor_sha256 }}" \
+            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
+            "ghcr.io/home-assistant/home-assistant:${{ matrix.home_assistant_version }}" \
+            /workspace/build/homeassistant/test_haos_atomic.py
